@@ -198,6 +198,9 @@ function draw() {
     for (let c = 0; c < COLS; c++)
       drawBlock(ctx, c, r, board[r][c], BLOCK);
 
+  // en Game Over la pieza actual no cabe: dibujarla la superpondría al tablero
+  if (gameOver) return;
+
   // ghost
   const gy = ghostY();
   for (let r = 0; r < current.shape.length; r++)
@@ -225,6 +228,7 @@ function drawNext() {
 function endGame() {
   gameOver = true;
   cancelAnimationFrame(animId);
+  draw(); // tablero final, con la última pieza fijada
   overlayTitle.textContent = 'GAME OVER';
   overlayScore.textContent = `Puntuación: ${score.toLocaleString()}`;
   overlay.classList.remove('hidden');
@@ -256,6 +260,8 @@ function loop(ts) {
       lockPiece();
     }
   }
+  // endGame() pudo ejecutarse dentro de este mismo frame: no programar otro
+  if (gameOver) return;
   draw();
   animId = requestAnimationFrame(loop);
 }
