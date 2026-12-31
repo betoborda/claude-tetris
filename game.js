@@ -28,6 +28,24 @@ const PIECES = [
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
 
+// Un power-up aparece tras un número aleatorio de líneas dentro de este rango
+const POWERUP_MIN_LINES = 6;
+const POWERUP_MAX_LINES = 12;
+const BOMB_BLOCK_SCORE = 10;
+const FLASH_MS = 200;
+
+// Power-ups de una pieza. Para añadir otro basta con una entrada nueva con un id libre.
+//   area(x, y):  celdas afectadas si la pieza se fija en (x, y)
+//   apply(x, y): efecto al fijarse (la pieza no se queda en el tablero)
+const POWERUPS = [
+  { id: 8, color: '#f06292', symbol: '💣', shape: [[8]], area: bombArea, apply: explodeBomb },
+];
+
+for (const powerup of POWERUPS) {
+  COLORS[powerup.id] = powerup.color;
+  PIECES[powerup.id] = powerup.shape;
+}
+
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
 const nextCanvas = document.getElementById('next-canvas');
@@ -43,17 +61,31 @@ const themeToggle = document.getElementById('theme-toggle');
 const themeLabel = document.getElementById('theme-label');
 
 let gridColor = '#22222e';
+let dangerColor = '#e57373';
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId;
+let linesToPowerup, pendingPowerups, flash;
 
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
 }
 
-function randomPiece() {
-  const type = Math.floor(Math.random() * 7) + 1;
+function createPiece(type) {
   const shape = PIECES[type].map(row => [...row]);
   return { type, shape, x: Math.floor(COLS / 2) - Math.floor(shape[0].length / 2), y: 0 };
+}
+
+// Solo las 7 piezas estándar: los power-ups no entran en este sorteo
+function randomPiece() {
+  return createPiece(Math.floor(Math.random() * 7) + 1);
+}
+
+function findPowerup(type) {
+  return POWERUPS.find(p => p.id === type);
+}
+
+function randomPowerupInterval() {
+  return POWERUP_MIN_LINES + Math.floor(Math.random() * (POWERUP_MAX_LINES - POWERUP_MIN_LINES + 1));
 }
 
 function collide(shape, ox, oy) {
@@ -97,23 +129,114 @@ function merge() {
         board[current.y + r][current.x + c] = current.shape[r][c];
 }
 
-function clearLines() {
+// supported (opcional) es una matriz paralela al tablero que se desplaza con él
+function clearLines(supported) {
   let cleared = 0;
   for (let r = ROWS - 1; r >= 0; r--) {
     if (board[r].every(v => v !== 0)) {
       board.splice(r, 1);
       board.unshift(new Array(COLS).fill(0));
+      if (supported) {
+        supported.splice(r, 1);
+        supported.unshift(new Array(COLS).fill(false));
+      }
       cleared++;
       r++;
     }
   }
   if (cleared) {
     lines += cleared;
-    score += (LINE_SCORES[cleared] || 0) * level;
+    // una caída tras la bomba puede completar más de 4 filas a la vez
+    score += LINE_SCORES[Math.min(cleared, LINE_SCORES.length - 1)] * level;
     level = Math.floor(lines / 10) + 1;
     dropInterval = Math.max(100, 1000 - (level - 1) * 90);
+    linesToPowerup -= cleared;
+    while (linesToPowerup <= 0) {
+      pendingPowerups.push(POWERUPS[Math.floor(Math.random() * POWERUPS.length)].id);
+      linesToPowerup += randomPowerupInterval();
+    }
     updateHUD();
   }
+  return cleared;
+}
+
+// Celdas ocupadas unidas por un lado a partir de (r, c); las anota en visited
+function collectGroup(r, c, visited) {
+  const cells = [];
+  const stack = [[r, c]];
+  while (stack.length) {
+    const [y, x] = stack.pop();
+    if (y < 0 || y >= ROWS || x < 0 || x >= COLS || visited[y][x] || !board[y][x]) continue;
+    visited[y][x] = true;
+    cells.push([y, x]);
+    stack.push([y - 1, x], [y + 1, x], [y, x - 1], [y, x + 1]);
+  }
+  return cells;
+}
+
+function createMask() {
+  return Array.from({ length: ROWS }, () => new Array(COLS).fill(false));
+}
+
+// Bloques conectados con el suelo
+function supportedMask() {
+  const mask = createMask();
+  for (let c = 0; c < COLS; c++) collectGroup(ROWS - 1, c, mask);
+  return mask;
+}
+
+// Baja, sin partirlos, los grupos que tenían apoyo (wasSupported) y lo han perdido
+function dropLooseGroups(wasSupported) {
+  const visited = supportedMask();
+  const groups = [];
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++) {
+      const cells = collectGroup(r, c, visited);
+      if (cells.some(([y, x]) => wasSupported[y][x])) groups.push(cells);
+    }
+
+  // un grupo puede apoyarse en otro que aún está cayendo: repetir hasta que nada se mueva
+  let moved = true;
+  while (moved) {
+    moved = false;
+    for (const cells of groups) {
+      const values = cells.map(([y, x]) => board[y][x]);
+      cells.forEach(([y, x]) => { board[y][x] = 0; });
+      const canFall = cells.every(([y, x]) => y + 1 < ROWS && !board[y + 1][x]);
+      if (canFall) {
+        cells.forEach(cell => { cell[0]++; });
+        moved = true;
+      }
+      cells.forEach(([y, x], i) => { board[y][x] = values[i]; });
+    }
+  }
+}
+
+function bombArea(x, y) {
+  const cells = [];
+  for (let r = Math.max(0, y - 1); r <= Math.min(ROWS - 1, y + 1); r++)
+    for (let c = Math.max(0, x - 1); c <= Math.min(COLS - 1, x + 1); c++)
+      cells.push([r, c]);
+  return cells;
+}
+
+function explodeBomb(x, y) {
+  let supported = supportedMask();
+  const area = bombArea(x, y);
+  let destroyed = 0;
+  for (const [r, c] of area) {
+    if (board[r][c]) destroyed++;
+    board[r][c] = 0;
+  }
+  score += destroyed * BOMB_BLOCK_SCORE * level;
+  flash = { cells: area, until: performance.now() + FLASH_MS };
+
+  // cadena: caída de grupos y líneas completadas, hasta que no haya cambios
+  do {
+    dropLooseGroups(supported);
+    supported = supportedMask();
+  } while (clearLines(supported));
+  updateHUD();
 }
 
 function ghostY() {
@@ -140,14 +263,19 @@ function softDrop() {
 }
 
 function lockPiece() {
-  merge();
-  clearLines();
+  const powerup = findPowerup(current.type);
+  if (powerup) {
+    powerup.apply(current.x, current.y);
+  } else {
+    merge();
+    clearLines();
+  }
   spawn();
 }
 
 function spawn() {
   current = next;
-  next = randomPiece();
+  next = pendingPowerups.length ? createPiece(pendingPowerups.shift()) : randomPiece();
   if (collide(current.shape, current.x, current.y)) {
     endGame();
   }
@@ -169,6 +297,14 @@ function drawBlock(context, x, y, colorIndex, size, alpha) {
   // highlight
   context.fillStyle = 'rgba(255,255,255,0.12)';
   context.fillRect(x * size + 1, y * size + 1, size - 2, 4);
+  const powerup = findPowerup(colorIndex);
+  if (powerup) {
+    context.fillStyle = '#1a1a25';
+    context.font = `${size * 0.7}px system-ui, sans-serif`;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(powerup.symbol, (x + 0.5) * size, (y + 0.55) * size);
+  }
   context.globalAlpha = 1;
 }
 
@@ -187,6 +323,27 @@ function drawGrid() {
     ctx.lineTo(COLS * BLOCK, r * BLOCK);
     ctx.stroke();
   }
+}
+
+// Contorno de la zona que afectará el power-up si cae donde indica el fantasma
+function drawPowerupArea(powerup, x, y) {
+  const cells = powerup.area(x, y);
+  const rows = cells.map(([r]) => r), cols = cells.map(([, c]) => c);
+  const left = Math.min(...cols), top = Math.min(...rows);
+  ctx.strokeStyle = dangerColor;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(
+    left * BLOCK + 1, top * BLOCK + 1,
+    (Math.max(...cols) - left + 1) * BLOCK - 2, (Math.max(...rows) - top + 1) * BLOCK - 2,
+  );
+}
+
+function drawFlash() {
+  if (!flash || performance.now() >= flash.until) return;
+  ctx.globalAlpha = 0.6;
+  ctx.fillStyle = dangerColor;
+  for (const [r, c] of flash.cells) ctx.fillRect(c * BLOCK, r * BLOCK, BLOCK, BLOCK);
+  ctx.globalAlpha = 1;
 }
 
 function draw() {
@@ -212,6 +369,10 @@ function draw() {
   for (let r = 0; r < current.shape.length; r++)
     for (let c = 0; c < current.shape[r].length; c++)
       drawBlock(ctx, current.x + c, current.y + r, current.shape[r][c], BLOCK);
+
+  const powerup = findPowerup(current.type);
+  if (powerup) drawPowerupArea(powerup, current.x, gy);
+  drawFlash();
 }
 
 function drawNext() {
@@ -276,6 +437,9 @@ function init() {
   dropInterval = 1000;
   dropAccum = 0;
   lastTime = performance.now();
+  linesToPowerup = randomPowerupInterval();
+  pendingPowerups = [];
+  flash = null;
   next = randomPiece();
   spawn();
   updateHUD();
@@ -318,6 +482,7 @@ function applyTheme(theme) {
   themeToggle.setAttribute('aria-checked', String(isLight));
   themeLabel.textContent = isLight ? 'Modo oscuro' : 'Modo claro';
   gridColor = getComputedStyle(document.documentElement).getPropertyValue('--grid').trim() || gridColor;
+  dangerColor = getComputedStyle(document.documentElement).getPropertyValue('--danger').trim() || dangerColor;
   // Repinta para que el cambio se vea también en pausa o Game Over
   if (current) draw();
   if (next) drawNext();
