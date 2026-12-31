@@ -17,6 +17,7 @@ Implementación del clásico **Tetris** en JavaScript vanilla, usando HTML5 Canv
     - [Opción 1: abrir el archivo directamente](#opción-1-abrir-el-archivo-directamente)
     - [Opción 2: servidor local (recomendado)](#opción-2-servidor-local-recomendado)
   - [Controles](#controles)
+  - [Power-ups](#power-ups)
   - [Cómo funciona](#cómo-funciona)
     - [1. `index.html`](#1-indexhtml)
     - [2. `style.css`](#2-stylecss)
@@ -42,6 +43,7 @@ Es una versión jugable del Tetris clásico con todas las mecánicas que esperar
 - **Vista previa** de la siguiente pieza.
 - **Sistema de puntuación** clásico de Tetris (100 / 300 / 500 / 800 multiplicado por nivel).
 - **Niveles** que aumentan cada 10 líneas y aceleran la caída.
+- **Power-ups** aleatorios: por ahora, la **Bomba** (ver [Power-ups](#power-ups)).
 - **Pausa** y **Game Over** con opción de reinicio.
 
 ---
@@ -88,6 +90,20 @@ Después abre `http://localhost:8000` en el navegador.
 | `P`       | Pausar / reanudar                 |
 
 El interruptor **Modo claro / Modo oscuro** (bajo el título) cambia el tema con el ratón. Por defecto el juego arranca en modo oscuro.
+
+---
+
+## Power-ups
+
+Cada cierto número aleatorio de líneas (entre 6 y 12) aparece un power-up. Se anuncia en `NEXT`, después de la pieza que ya estaba anunciada.
+
+### Bomba (💣)
+
+- Es una pieza de una celda que se mueve y cae como las demás. Un contorno marca la zona que destruirá.
+- Al fijarse borra el área de 3×3 a su alrededor y desaparece.
+- Suma **10 puntos × nivel** por bloque destruido. Los bloques destruidos no cuentan como líneas.
+- Los grupos de bloques (unidos por un lado) que pierden el apoyo por la explosión bajan enteros hasta apoyarse. Los que ya flotaban antes no se mueven.
+- Las líneas completadas con esa caída puntúan y cuentan como siempre, en cadena.
 
 ---
 
@@ -179,6 +195,8 @@ Algunos parámetros fáciles de tunear en `game.js`:
 | `BLOCK`        | Tamaño en píxeles de cada celda          | `30`                  |
 | `COLORS`       | Paleta de colores por tipo de pieza      | 7 colores             |
 | `LINE_SCORES`  | Puntos por 1, 2, 3 o 4 líneas eliminadas | `[0,100,300,500,800]` |
+| `POWERUP_MIN_LINES` / `POWERUP_MAX_LINES` | Rango de líneas entre power-ups | `6` / `12` |
+| `BOMB_BLOCK_SCORE` | Puntos por bloque destruido por la bomba | `10`        |
 | `dropInterval` | Velocidad inicial de caída en ms         | `1000`                |
 
 > Si cambias `COLS`, `ROWS` o `BLOCK`, recuerda ajustar también `width` y `height` del `<canvas id="board">` en `index.html` para que coincida (`COLS × BLOCK` × `ROWS × BLOCK`).
