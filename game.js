@@ -13,6 +13,7 @@ const COLORS = [
   '#e57373', // Z - red
   '#90caf9', // J - pale blue
   '#ffb74d', // L - orange
+  '#a1887f', // + - brown (pentominó)
 ];
 
 const PIECES = [
@@ -24,9 +25,14 @@ const PIECES = [
   [[5,5,0],[0,5,5],[0,0,0]],                  // Z
   [[6,0,0],[6,6,6],[0,0,0]],                  // J
   [[0,0,7],[7,7,7],[0,0,0]],                  // L
+  [[0,8,0],[8,8,8],[0,8,0]],                  // + (pentominó)
 ];
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
+
+// La pieza + (5 bloques) sale de vez en cuando, fuera del sorteo de las 7 estándar
+const PLUS_ID = 8;
+const PLUS_CHANCE = 0.05;
 
 // Un power-up aparece tras un número aleatorio de líneas dentro de este rango
 const POWERUP_MIN_LINES = 6;
@@ -38,7 +44,7 @@ const FLASH_MS = 200;
 //   area(x, y):  celdas afectadas si la pieza se fija en (x, y)
 //   apply(x, y): efecto al fijarse (la pieza no se queda en el tablero)
 const POWERUPS = [
-  { id: 8, color: '#f06292', symbol: '💣', shape: [[8]], area: bombArea, apply: explodeBomb },
+  { id: 9, color: '#f06292', symbol: '💣', shape: [[9]], area: bombArea, apply: explodeBomb },
 ];
 
 for (const powerup of POWERUPS) {
@@ -75,8 +81,9 @@ function createPiece(type) {
   return { type, shape, x: Math.floor(COLS / 2) - Math.floor(shape[0].length / 2), y: 0 };
 }
 
-// Solo las 7 piezas estándar: los power-ups no entran en este sorteo
+// Las 7 piezas estándar o, a veces, la +. Los power-ups no entran en este sorteo
 function randomPiece() {
+  if (Math.random() < PLUS_CHANCE) return createPiece(PLUS_ID);
   return createPiece(Math.floor(Math.random() * 7) + 1);
 }
 
